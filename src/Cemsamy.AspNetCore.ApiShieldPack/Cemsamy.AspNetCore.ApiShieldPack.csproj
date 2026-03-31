@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Cemsamy.AspNetCore.ApiShieldPack</RootNamespace>
+    <AssemblyName>Cemsamy.AspNetCore.ApiShieldPack</AssemblyName>
+    <PackageId>Cemsamy.AspNetCore.ApiShieldPack</PackageId>
+    <Version>1.0.0</Version>
+    <Description>API hardening primitives for ASP.NET Core including CORS, compression, security headers, and validation problem responses.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>aspnetcore;api;cors;security;compression</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>
