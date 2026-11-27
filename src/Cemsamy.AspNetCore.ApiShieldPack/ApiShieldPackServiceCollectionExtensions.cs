@@ -14,6 +14,24 @@ namespace Cemsamy.AspNetCore.ApiShieldPack;
 /// </summary>
 public static class ApiShieldPackServiceCollectionExtensions
 {
+    private static readonly string[] AdditionalCompressionMimeTypes =
+    [
+        "application/json",
+        "application/problem+json",
+        "text/json",
+        "application/xml",
+        "text/xml",
+        "text/plain",
+        "image/svg+xml"
+    ];
+
+    /// <summary>
+    /// Registers response compression, CORS policies, and standardized validation problem details.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configuration">The application configuration.</param>
+    /// <param name="environment">The hosting environment.</param>
+    /// <returns>The updated service collection.</returns>
     public static IServiceCollection AddApiShieldPack(
         this IServiceCollection services,
         IConfiguration configuration,
@@ -37,16 +55,7 @@ public static class ApiShieldPackServiceCollectionExtensions
             options.EnableForHttps = true;
             options.Providers.Add<BrotliCompressionProvider>();
             options.Providers.Add<GzipCompressionProvider>();
-            options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(new[]
-            {
-                "application/json",
-                "application/problem+json",
-                "text/json",
-                "application/xml",
-                "text/xml",
-                "text/plain",
-                "image/svg+xml"
-            });
+            options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(AdditionalCompressionMimeTypes);
         });
 
         services.Configure<BrotliCompressionProviderOptions>(options =>

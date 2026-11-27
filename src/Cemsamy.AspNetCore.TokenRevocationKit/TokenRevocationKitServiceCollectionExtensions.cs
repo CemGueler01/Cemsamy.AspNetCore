@@ -12,6 +12,12 @@ namespace Cemsamy.AspNetCore.TokenRevocationKit;
 /// </summary>
 public static class TokenRevocationKitServiceCollectionExtensions
 {
+    /// <summary>
+    /// Registers token revocation services using the <c>TokenRevocation</c> configuration section.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configuration">The application configuration.</param>
+    /// <returns>The updated service collection.</returns>
     public static IServiceCollection AddTokenRevocationKit(this IServiceCollection services, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(services);

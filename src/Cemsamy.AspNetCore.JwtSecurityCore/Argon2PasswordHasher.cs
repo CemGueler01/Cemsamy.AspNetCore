@@ -7,12 +7,14 @@ namespace Cemsamy.AspNetCore.JwtSecurityCore;
 /// </summary>
 public sealed class Argon2PasswordHasher : IPasswordHasher
 {
+    /// <inheritdoc />
     public string HashPassword(string password)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(password);
         return Argon2.Hash(password);
     }
 
+    /// <inheritdoc />
     public bool VerifyPassword(string password, string hash)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(password);

@@ -10,10 +10,12 @@ namespace Cemsamy.AspNetCore.JwtSecurityCore;
 /// <summary>
 /// Issues and validates JWT access and refresh tokens.
 /// </summary>
+/// <param name="options">The JWT security options.</param>
 public sealed class JwtTokenService(IOptions<JwtSecurityOptions> options) : IJwtTokenService
 {
     private readonly JwtSecurityOptions _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
 
+    /// <inheritdoc />
     public (string AccessToken, string RefreshToken) GenerateTokens(Guid userId, string email, string role)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(email);
@@ -24,6 +26,7 @@ public sealed class JwtTokenService(IOptions<JwtSecurityOptions> options) : IJwt
         return (accessToken, refreshToken);
     }
 
+    /// <inheritdoc />
     public Guid? ValidateToken(string token)
     {
         if (string.IsNullOrWhiteSpace(token))
@@ -45,15 +48,16 @@ public sealed class JwtTokenService(IOptions<JwtSecurityOptions> options) : IJwt
         }
     }
 
+    /// <inheritdoc />
     public string HashRefreshToken(string refreshToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(refreshToken);
 
-        using var sha256 = SHA256.Create();
-        var bytes = sha256.ComputeHash(Encoding.UTF8.GetBytes(refreshToken));
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(refreshToken));
         return Convert.ToBase64String(bytes);
     }
 
+    /// <inheritdoc />
     public Guid? ExtractUserIdFromRefreshToken(string refreshToken)
     {
         if (string.IsNullOrWhiteSpace(refreshToken))

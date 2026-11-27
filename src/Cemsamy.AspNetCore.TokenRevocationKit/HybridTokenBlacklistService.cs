@@ -9,11 +9,27 @@ namespace Cemsamy.AspNetCore.TokenRevocationKit;
 /// </summary>
 public sealed class HybridTokenBlacklistService : ITokenBlacklistService
 {
+    private static readonly Action<ILogger, Exception?> LogRedisWriteFailed = LoggerMessage.Define(
+        LogLevel.Warning,
+        new EventId(1, nameof(LogRedisWriteFailed)),
+        "Redis write failed. Falling back to in-memory token revocation only.");
+
+    private static readonly Action<ILogger, Exception?> LogRedisReadFailed = LoggerMessage.Define(
+        LogLevel.Warning,
+        new EventId(2, nameof(LogRedisReadFailed)),
+        "Redis read failed. Falling back to in-memory token revocation only.");
+
     private readonly InMemoryTokenBlacklistService _inMemoryStore = new();
     private readonly IDistributedCache? _distributedCache;
     private readonly ILogger<HybridTokenBlacklistService> _logger;
     private readonly TokenRevocationOptions _options;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="HybridTokenBlacklistService"/> class.
+    /// </summary>
+    /// <param name="options">The token revocation options.</param>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="distributedCache">An optional distributed cache for Redis backing.</param>
     public HybridTokenBlacklistService(
         IOptions<TokenRevocationOptions> options,
         ILogger<HybridTokenBlacklistService> logger,
@@ -24,6 +40,7 @@ public sealed class HybridTokenBlacklistService : ITokenBlacklistService
         _distributedCache = distributedCache;
     }
 
+    /// <inheritdoc />
     public async Task BlacklistTokenAsync(string token, TimeSpan expiry, CancellationToken cancellationToken = default)
     {
         await _inMemoryStore.BlacklistTokenAsync(token, expiry, cancellationToken);
@@ -43,10 +60,11 @@ public sealed class HybridTokenBlacklistService : ITokenBlacklistService
         }
         catch (Exception exception)
         {
-            _logger.LogWarning(exception, "Redis write failed. Falling back to in-memory token revocation only.");
+            LogRedisWriteFailed(_logger, exception);
         }
     }
 
+    /// <inheritdoc />
     public async Task<bool> IsBlacklistedAsync(string token, CancellationToken cancellationToken = default)
     {
         if (await _inMemoryStore.IsBlacklistedAsync(token, cancellationToken))
@@ -66,7 +84,7 @@ public sealed class HybridTokenBlacklistService : ITokenBlacklistService
         }
         catch (Exception exception)
         {
-            _logger.LogWarning(exception, "Redis read failed. Falling back to in-memory token revocation only.");
+            LogRedisReadFailed(_logger, exception);
             return false;
         }
     }

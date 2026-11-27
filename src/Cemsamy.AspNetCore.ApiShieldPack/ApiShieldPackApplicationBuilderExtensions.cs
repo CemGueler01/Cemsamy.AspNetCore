@@ -9,6 +9,11 @@ namespace Cemsamy.AspNetCore.ApiShieldPack;
 /// </summary>
 public static class ApiShieldPackApplicationBuilderExtensions
 {
+    /// <summary>
+    /// Registers response compression, CORS, and security headers middleware on the application pipeline.
+    /// </summary>
+    /// <param name="app">The application builder.</param>
+    /// <returns>The updated application builder.</returns>
     public static IApplicationBuilder UseApiShieldPack(this IApplicationBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);

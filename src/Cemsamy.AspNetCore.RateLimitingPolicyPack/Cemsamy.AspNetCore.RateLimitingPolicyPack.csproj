@@ -4,7 +4,6 @@
     <RootNamespace>Cemsamy.AspNetCore.RateLimitingPolicyPack</RootNamespace>
     <AssemblyName>Cemsamy.AspNetCore.RateLimitingPolicyPack</AssemblyName>
     <PackageId>Cemsamy.AspNetCore.RateLimitingPolicyPack</PackageId>
-    <Version>1.0.0</Version>
     <Description>Named ASP.NET Core rate-limiting policies and standardized 429 responses for public APIs.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>aspnetcore;rate-limiting;api;throttling;security</PackageTags>

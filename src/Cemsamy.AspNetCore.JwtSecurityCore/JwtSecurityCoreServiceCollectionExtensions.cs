@@ -12,6 +12,12 @@ namespace Cemsamy.AspNetCore.JwtSecurityCore;
 /// </summary>
 public static class JwtSecurityCoreServiceCollectionExtensions
 {
+    /// <summary>
+    /// Registers JWT authentication, authorization, password hashing, and token generation services.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configuration">The application configuration.</param>
+    /// <returns>The updated service collection.</returns>
     public static IServiceCollection AddJwtSecurityCore(this IServiceCollection services, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(services);

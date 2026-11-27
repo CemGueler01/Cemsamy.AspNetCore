@@ -9,10 +9,31 @@ namespace Cemsamy.AspNetCore.TokenRevocationKit;
 /// </summary>
 public sealed class RedisTokenBlacklistService : ITokenBlacklistService
 {
+    private static readonly Action<ILogger, TimeSpan, Exception?> LogTokenBlacklisted = LoggerMessage.Define<TimeSpan>(
+        LogLevel.Debug,
+        new EventId(1, nameof(LogTokenBlacklisted)),
+        "Token blacklisted in Redis for {Expiry}");
+
+    private static readonly Action<ILogger, Exception?> LogWriteError = LoggerMessage.Define(
+        LogLevel.Error,
+        new EventId(2, nameof(LogWriteError)),
+        "Failed to write token revocation entry to Redis.");
+
+    private static readonly Action<ILogger, Exception?> LogReadError = LoggerMessage.Define(
+        LogLevel.Error,
+        new EventId(3, nameof(LogReadError)),
+        "Failed to read token revocation entry from Redis.");
+
     private readonly IDistributedCache _cache;
     private readonly ILogger<RedisTokenBlacklistService> _logger;
     private readonly TokenRevocationOptions _options;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="RedisTokenBlacklistService"/> class.
+    /// </summary>
+    /// <param name="cache">The distributed cache instance.</param>
+    /// <param name="options">The token revocation options.</param>
+    /// <param name="logger">The logger instance.</param>
     public RedisTokenBlacklistService(
         IDistributedCache cache,
         IOptions<TokenRevocationOptions> options,
@@ -23,6 +44,7 @@ public sealed class RedisTokenBlacklistService : ITokenBlacklistService
         _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
     }
 
+    /// <inheritdoc />
     public async Task BlacklistTokenAsync(string token, TimeSpan expiry, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(token);
@@ -39,15 +61,16 @@ public sealed class RedisTokenBlacklistService : ITokenBlacklistService
         try
         {
             await _cache.SetStringAsync(GetCacheKey(token), "1", entryOptions, cancellationToken);
-            _logger.LogDebug("Token blacklisted in Redis for {Expiry}", expiry);
+            LogTokenBlacklisted(_logger, expiry, null);
         }
         catch (Exception exception)
         {
-            _logger.LogError(exception, "Failed to write token revocation entry to Redis.");
+            LogWriteError(_logger, exception);
             throw;
         }
     }
 
+    /// <inheritdoc />
     public async Task<bool> IsBlacklistedAsync(string token, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(token);
@@ -59,7 +82,7 @@ public sealed class RedisTokenBlacklistService : ITokenBlacklistService
         }
         catch (Exception exception)
         {
-            _logger.LogError(exception, "Failed to read token revocation entry from Redis.");
+            LogReadError(_logger, exception);
             return false;
         }
     }

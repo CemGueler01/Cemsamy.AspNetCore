@@ -9,6 +9,7 @@ public sealed class InMemoryTokenBlacklistService : ITokenBlacklistService
 {
     private readonly ConcurrentDictionary<string, DateTimeOffset> _entries = new();
 
+    /// <inheritdoc />
     public Task BlacklistTokenAsync(string token, TimeSpan expiry, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(token);
@@ -22,6 +23,7 @@ public sealed class InMemoryTokenBlacklistService : ITokenBlacklistService
         return Task.CompletedTask;
     }
 
+    /// <inheritdoc />
     public Task<bool> IsBlacklistedAsync(string token, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(token);

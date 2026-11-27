@@ -4,7 +4,6 @@
     <RootNamespace>Cemsamy.AspNetCore.TokenRevocationKit</RootNamespace>
     <AssemblyName>Cemsamy.AspNetCore.TokenRevocationKit</AssemblyName>
     <PackageId>Cemsamy.AspNetCore.TokenRevocationKit</PackageId>
-    <Version>1.0.0</Version>
     <Description>Distributed token revocation and blacklist services for ASP.NET Core JWT APIs with in-memory, Redis, and hybrid providers.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>aspnetcore;jwt;redis;security;revocation</PackageTags>

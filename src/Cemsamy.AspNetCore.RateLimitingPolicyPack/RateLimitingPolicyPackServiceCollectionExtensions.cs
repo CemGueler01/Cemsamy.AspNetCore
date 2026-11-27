@@ -11,6 +11,11 @@ namespace Cemsamy.AspNetCore.RateLimitingPolicyPack;
 /// </summary>
 public static class RateLimitingPolicyPackServiceCollectionExtensions
 {
+    /// <summary>
+    /// Registers the standard rate-limiting policies and standardized 429 rejection response handler.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The updated service collection.</returns>
     public static IServiceCollection AddRateLimitingPolicyPack(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);

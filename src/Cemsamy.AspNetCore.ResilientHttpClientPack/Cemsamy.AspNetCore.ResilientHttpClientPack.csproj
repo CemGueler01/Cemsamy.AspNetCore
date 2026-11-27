@@ -4,7 +4,6 @@
     <RootNamespace>Cemsamy.AspNetCore.ResilientHttpClientPack</RootNamespace>
     <AssemblyName>Cemsamy.AspNetCore.ResilientHttpClientPack</AssemblyName>
     <PackageId>Cemsamy.AspNetCore.ResilientHttpClientPack</PackageId>
-    <Version>1.0.0</Version>
     <Description>HTTP client resilience primitives for ASP.NET Core using the modern .NET resilience stack.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>aspnetcore;httpclient;resilience;networking;retries</PackageTags>

@@ -7,6 +7,11 @@ namespace Cemsamy.AspNetCore.ResilientHttpClientPack;
 /// </summary>
 public static class ResilientHttpClientPackServiceCollectionExtensions
 {
+    /// <summary>
+    /// Registers the default named resilient HTTP clients (<see cref="ResilientHttpClientNames.ExternalAuth"/> and <see cref="ResilientHttpClientNames.ExternalApi"/>).
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The updated service collection.</returns>
     public static IServiceCollection AddResilientHttpClientPack(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
