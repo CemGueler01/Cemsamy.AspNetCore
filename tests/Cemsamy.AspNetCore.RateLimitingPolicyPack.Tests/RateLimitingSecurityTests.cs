@@ -233,14 +233,20 @@ public sealed class RateLimitingSecurityTests
         using var client = host.CreateClient(IPAddress.Parse("198.51.100.120"));
 
         Task<HttpResponseMessage> firstTask = client.GetAsync("/slow");
-        await enteredEndpoint.Task;
+        try
+        {
+            await enteredEndpoint.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        // Second concurrent request while first is still holding the permit must reject immediately with 429
-        using HttpResponseMessage second = await client.GetAsync("/slow");
-        Assert.Equal(HttpStatusCode.TooManyRequests, second.StatusCode);
+            // Second concurrent request while first is still holding the permit must reject immediately with 429
+            using HttpResponseMessage second = await client.GetAsync("/slow");
+            Assert.Equal(HttpStatusCode.TooManyRequests, second.StatusCode);
+        }
+        finally
+        {
+            releaseEndpoint.TrySetResult();
+        }
 
-        releaseEndpoint.SetResult();
-        using HttpResponseMessage first = await firstTask;
+        using HttpResponseMessage first = await firstTask.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
     }
 

@@ -252,15 +252,15 @@ public sealed class ResilientHttpClientResilienceTests
     [Fact]
     public async Task RetryAfterHeader_IsHonoredAndClampedToMaxRetryAfterDelay()
     {
-        var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        var time = new NotifyingTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
         var recordedTimestamps = new List<DateTimeOffset>();
 
         var services = new ServiceCollection();
-        services.AddSingleton<TimeProvider>(fakeTime);
+        services.AddSingleton<TimeProvider>(time);
         services.AddHttpClient("RetryAfterClient")
             .ConfigurePrimaryHttpMessageHandler(() => new DelegateHandler(_ =>
             {
-                recordedTimestamps.Add(fakeTime.GetUtcNow());
+                recordedTimestamps.Add(time.GetUtcNow());
                 if (recordedTimestamps.Count == 1)
                 {
                     var r = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
@@ -272,7 +272,7 @@ public sealed class ResilientHttpClientResilienceTests
                 {
                     var r = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
                     r.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(
-                        fakeTime.GetUtcNow().AddSeconds(2));
+                        time.GetUtcNow().AddSeconds(2));
                     return Task.FromResult(r);
                 }
 
@@ -293,16 +293,18 @@ public sealed class ResilientHttpClientResilienceTests
 
         // First call returns 429 with Retry-After: 120s -> clamped to 5s
         await WaitUntilAsync(() => recordedTimestamps.Count == 1);
-        fakeTime.Advance(TimeSpan.FromSeconds(4));
+        await time.WaitForTimerCountAsync(d => d == TimeSpan.FromSeconds(5), 1);
+        time.Advance(TimeSpan.FromSeconds(4));
         await Task.Yield();
         Assert.Single(recordedTimestamps);
-        fakeTime.Advance(TimeSpan.FromSeconds(1));
+        time.Advance(TimeSpan.FromSeconds(1));
 
         // Second call returns 429 with HTTP-Date +2s
         await WaitUntilAsync(() => recordedTimestamps.Count == 2);
-        fakeTime.Advance(TimeSpan.FromSeconds(2));
+        await time.WaitForTimerCountAsync(d => d == TimeSpan.FromSeconds(2), 1);
+        time.Advance(TimeSpan.FromSeconds(2));
 
-        using var finalResponse = await sendTask;
+        using var finalResponse = await sendTask.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(HttpStatusCode.OK, finalResponse.StatusCode);
         Assert.Equal(3, recordedTimestamps.Count);
         Assert.Equal(TimeSpan.FromSeconds(5), recordedTimestamps[1] - recordedTimestamps[0]);
@@ -312,11 +314,11 @@ public sealed class ResilientHttpClientResilienceTests
     [Fact]
     public async Task ExponentialBackoffWithJitter_RetriesAcrossExpectedBoundedDelays()
     {
-        var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        var time = new NotifyingTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
         var attempts = 0;
 
         var services = new ServiceCollection();
-        services.AddSingleton<TimeProvider>(fakeTime);
+        services.AddSingleton<TimeProvider>(time);
         services.AddHttpClient("BackoffClient")
             .ConfigurePrimaryHttpMessageHandler(() => new DelegateHandler(_ =>
             {
@@ -327,6 +329,9 @@ public sealed class ResilientHttpClientResilienceTests
             }))
             .AddToolkitResilience(o =>
             {
+                o.AttemptTimeout = TimeSpan.FromSeconds(15);
+                o.TotalRequestTimeout = TimeSpan.FromSeconds(60);
+                o.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(30);
                 o.Retry.MaxRetryAttempts = 3;
                 o.Retry.BackoffType = DelayBackoffType.Exponential;
                 o.Retry.UseJitter = true;
@@ -341,11 +346,14 @@ public sealed class ResilientHttpClientResilienceTests
         for (int expectedAttempt = 1; expectedAttempt <= 3; expectedAttempt++)
         {
             int target = expectedAttempt;
-            await WaitUntilAsync(() => attempts >= target);
-            fakeTime.Advance(TimeSpan.FromSeconds(10));
+            await WaitUntilAsync(() => Volatile.Read(ref attempts) >= target);
+            await time.WaitForTimerCountAsync(
+                d => d > TimeSpan.Zero && d <= TimeSpan.FromSeconds(10),
+                target);
+            time.Advance(TimeSpan.FromSeconds(10));
         }
 
-        using var response = await sendTask;
+        using var response = await sendTask.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(4, attempts);
     }
@@ -476,16 +484,16 @@ public sealed class ResilientHttpClientResilienceTests
     [Fact]
     public async Task AttemptTimeout_And_TotalRequestTimeout_AreEnforcedIndependently()
     {
-        var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        var time = new NotifyingTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
         int attempts = 0;
 
         var services = new ServiceCollection();
-        services.AddSingleton<TimeProvider>(fakeTime);
+        services.AddSingleton<TimeProvider>(time);
         services.AddHttpClient("TimeoutClient")
             .ConfigurePrimaryHttpMessageHandler(() => new DelegateHandler(async ct =>
             {
                 Interlocked.Increment(ref attempts);
-                await Task.Delay(TimeSpan.FromSeconds(10), fakeTime, ct);
+                await Task.Delay(TimeSpan.FromSeconds(15), time, ct);
                 return new HttpResponseMessage(HttpStatusCode.OK);
             }))
             .AddToolkitResilience(o =>
@@ -503,32 +511,38 @@ public sealed class ResilientHttpClientResilienceTests
         using var client = sp.GetRequiredService<IHttpClientFactory>().CreateClient("TimeoutClient");
 
         var sendTask = client.GetAsync(new Uri("https://example.test/slow"));
-        await WaitUntilAsync(() => attempts == 1);
-        fakeTime.Advance(TimeSpan.FromSeconds(2)); // t=2s: Attempt 1 times out -> Retry schedules 2s delay
-        await Task.Delay(20);
-        fakeTime.Advance(TimeSpan.FromSeconds(2)); // t=4s: Retry delay expires -> Attempt 2 starts
-        await WaitUntilAsync(() => attempts == 2);
-        fakeTime.Advance(TimeSpan.FromSeconds(1)); // t=5s: TotalRequestTimeout (5s) fires
+        await WaitUntilAsync(() => Volatile.Read(ref attempts) == 1);
+        await time.WaitForTimerCountAsync(d => d == TimeSpan.FromSeconds(2), 1);
+        await time.WaitForTimerCountAsync(d => d == TimeSpan.FromSeconds(15), 1);
 
-        await Assert.ThrowsAsync<TimeoutRejectedException>(() => sendTask);
+        time.Advance(TimeSpan.FromSeconds(2)); // t=2s: Attempt 1 times out -> Retry schedules 2s delay
+        await time.WaitForTimerCountAsync(d => d == TimeSpan.FromSeconds(2), 2);
+
+        time.Advance(TimeSpan.FromSeconds(2)); // t=4s: Retry delay expires -> Attempt 2 starts
+        await WaitUntilAsync(() => Volatile.Read(ref attempts) == 2);
+        await time.WaitForTimerCountAsync(d => d == TimeSpan.FromSeconds(15), 2);
+
+        time.Advance(TimeSpan.FromSeconds(1)); // t=5s: TotalRequestTimeout (5s) fires
+
+        await Assert.ThrowsAsync<TimeoutRejectedException>(() => sendTask.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.Equal(2, attempts);
     }
 
     [Fact]
     public async Task AttemptTimeout_CancelsSlowFirstAttempt_AndAllowsRetryToSucceed()
     {
-        var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        var time = new NotifyingTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
         int attempts = 0;
 
         var services = new ServiceCollection();
-        services.AddSingleton<TimeProvider>(fakeTime);
+        services.AddSingleton<TimeProvider>(time);
         services.AddHttpClient("AttemptTimeoutClient")
             .ConfigurePrimaryHttpMessageHandler(() => new DelegateHandler(async ct =>
             {
                 int current = Interlocked.Increment(ref attempts);
                 if (current == 1)
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(10), fakeTime, ct);
+                    await Task.Delay(TimeSpan.FromSeconds(15), time, ct);
                 }
 
                 return new HttpResponseMessage(HttpStatusCode.OK);
@@ -548,12 +562,16 @@ public sealed class ResilientHttpClientResilienceTests
         using var client = sp.GetRequiredService<IHttpClientFactory>().CreateClient("AttemptTimeoutClient");
 
         var sendTask = client.GetAsync(new Uri("https://example.test/slow-then-fast"));
-        await WaitUntilAsync(() => attempts == 1);
-        fakeTime.Advance(TimeSpan.FromSeconds(2)); // t=2s: Attempt 1 hits AttemptTimeout
-        await Task.Delay(20);
-        fakeTime.Advance(TimeSpan.FromSeconds(1)); // t=3s: Retry delay elapses -> Attempt 2 succeeds
+        await WaitUntilAsync(() => Volatile.Read(ref attempts) == 1);
+        await time.WaitForTimerCountAsync(d => d == TimeSpan.FromSeconds(2), 1);
+        await time.WaitForTimerCountAsync(d => d == TimeSpan.FromSeconds(15), 1);
 
-        using var response = await sendTask;
+        time.Advance(TimeSpan.FromSeconds(2)); // t=2s: Attempt 1 hits AttemptTimeout
+        await time.WaitForTimerCountAsync(d => d == TimeSpan.FromSeconds(1), 1);
+
+        time.Advance(TimeSpan.FromSeconds(1)); // t=3s: Retry delay elapses -> Attempt 2 succeeds
+
+        using var response = await sendTask.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(2, attempts);
     }
@@ -583,13 +601,19 @@ public sealed class ResilientHttpClientResilienceTests
         using var client = sp.GetRequiredService<IHttpClientFactory>().CreateClient("BulkheadClient");
 
         var inFlight = client.GetAsync(new Uri("https://example.test/one"));
-        await firstEntered.Task;
+        try
+        {
+            await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        await Assert.ThrowsAsync<RateLimiterRejectedException>(
-            () => client.GetAsync(new Uri("https://example.test/two")));
+            await Assert.ThrowsAsync<RateLimiterRejectedException>(
+                () => client.GetAsync(new Uri("https://example.test/two")));
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+        }
 
-        releaseFirst.SetResult();
-        using var r1 = await inFlight;
+        using var r1 = await inFlight.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(HttpStatusCode.OK, r1.StatusCode);
     }
 
@@ -608,7 +632,7 @@ public sealed class ResilientHttpClientResilienceTests
 
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
-        for (int i = 0; i < 200; i++)
+        for (int i = 0; i < 400; i++)
         {
             if (condition())
             {
@@ -619,6 +643,109 @@ public sealed class ResilientHttpClientResilienceTests
         }
 
         Assert.True(condition(), "Timed out waiting for async test condition.");
+    }
+
+    private sealed class NotifyingTimeProvider(DateTimeOffset startUtc) : TimeProvider
+    {
+        private readonly FakeTimeProvider _inner = new(startUtc);
+        private readonly object _sync = new();
+        private readonly List<TimeSpan> _timerDueTimes = [];
+        private TaskCompletionSource _signal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override TimeZoneInfo LocalTimeZone => _inner.LocalTimeZone;
+
+        public override DateTimeOffset GetUtcNow() => _inner.GetUtcNow();
+
+        public override long GetTimestamp() => _inner.GetTimestamp();
+
+        public override long TimestampFrequency => _inner.TimestampFrequency;
+
+        public void Advance(TimeSpan delta) => _inner.Advance(delta);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            ITimer innerTimer = _inner.CreateTimer(callback, state, dueTime, period);
+            if (dueTime != Timeout.InfiniteTimeSpan)
+            {
+                RecordDueTime(dueTime);
+            }
+
+            return new NotifyingTimer(innerTimer, RecordDueTime);
+        }
+
+        public async Task WaitForTimerCountAsync(Func<TimeSpan, bool> predicate, int expectedCount, TimeSpan? timeout = null)
+        {
+            TimeSpan effectiveTimeout = timeout ?? TimeSpan.FromSeconds(5);
+            DateTime deadline = DateTime.UtcNow + effectiveTimeout;
+
+            while (true)
+            {
+                Task waitTask;
+                lock (_sync)
+                {
+                    if (_timerDueTimes.Count(predicate) >= expectedCount)
+                    {
+                        return;
+                    }
+
+                    waitTask = _signal.Task;
+                }
+
+                TimeSpan remaining = deadline - DateTime.UtcNow;
+                if (remaining <= TimeSpan.Zero)
+                {
+                    break;
+                }
+
+                try
+                {
+                    await waitTask.WaitAsync(remaining);
+                }
+                catch (TimeoutException)
+                {
+                    break;
+                }
+            }
+
+            int actualCount;
+            lock (_sync)
+            {
+                actualCount = _timerDueTimes.Count(predicate);
+            }
+
+            Assert.True(
+                actualCount >= expectedCount,
+                $"Timed out waiting for {expectedCount} matching timer registrations (observed {actualCount}).");
+        }
+
+        private void RecordDueTime(TimeSpan dueTime)
+        {
+            lock (_sync)
+            {
+                _timerDueTimes.Add(dueTime);
+                TaskCompletionSource previous = _signal;
+                _signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                previous.TrySetResult();
+            }
+        }
+
+        private sealed class NotifyingTimer(ITimer inner, Action<TimeSpan> onDueTime) : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                bool changed = inner.Change(dueTime, period);
+                if (changed && dueTime != Timeout.InfiniteTimeSpan)
+                {
+                    onDueTime(dueTime);
+                }
+
+                return changed;
+            }
+
+            public void Dispose() => inner.Dispose();
+
+            public ValueTask DisposeAsync() => inner.DisposeAsync();
+        }
     }
 
     private sealed class DelegateHandler(Func<CancellationToken, Task<HttpResponseMessage>> handler) : HttpMessageHandler

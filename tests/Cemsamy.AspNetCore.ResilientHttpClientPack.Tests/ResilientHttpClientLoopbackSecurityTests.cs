@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
@@ -22,6 +23,7 @@ public sealed class ResilientHttpClientLoopbackSecurityTests
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseKestrel();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(2));
 
         await using var app = builder.Build();
         app.MapGet("/login", (HttpContext ctx) =>
@@ -70,6 +72,7 @@ public sealed class ResilientHttpClientLoopbackSecurityTests
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseKestrel();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(2));
 
         await using var app = builder.Build();
         app.MapGet("/redirect", () => Results.Redirect("/evil-target", permanent: false));
@@ -111,6 +114,7 @@ public sealed class ResilientHttpClientLoopbackSecurityTests
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseKestrel();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(2));
 
         await using var app = builder.Build();
         app.MapGet("/compressed", async (HttpContext ctx) =>

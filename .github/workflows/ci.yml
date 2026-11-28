@@ -13,6 +13,7 @@ permissions:
 jobs:
   build-and-verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Checkout
@@ -35,7 +36,7 @@ jobs:
         run: dotnet build Cemsamy.AspNetCore.sln -c Release --no-restore -p:ContinuousIntegrationBuild=true
 
       - name: Test
-        run: dotnet test Cemsamy.AspNetCore.sln -c Release --no-build --verbosity normal
+        run: dotnet test Cemsamy.AspNetCore.sln -c Release --no-build --verbosity normal --blame-hang-timeout 30s
 
       - name: Pack
         run: dotnet pack Cemsamy.AspNetCore.sln -c Release --no-build -o artifacts
