@@ -1,75 +1,78 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace Cemsamy.AspNetCore.ApiShieldPack;
 
 /// <summary>
-/// Middleware helpers for API hardening primitives.
+/// Application pipeline helpers for API hardening primitives.
 /// </summary>
 public static class ApiShieldPackApplicationBuilderExtensions
 {
     /// <summary>
-    /// Registers response compression, CORS, and security headers middleware on the application pipeline.
+    /// Adds the API shield middleware pipeline in hardened order:
+    /// ForwardedHeaders (if enabled) -> ExceptionHandler/StatusCodePages (if enabled) ->
+    /// HSTS (outside Development, if enabled) -> <see cref="SecurityHeadersMiddleware"/> ->
+    /// ResponseCompression (if enabled) -> CORS (if enabled).
     /// </summary>
     /// <param name="app">The application builder.</param>
     /// <returns>The updated application builder.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when <c>AddApiShieldPack</c> was not called on the service collection prior to <see cref="UseApiShieldPack"/>.
+    /// </exception>
     public static IApplicationBuilder UseApiShieldPack(this IApplicationBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
 
-        var environment = app.ApplicationServices.GetRequiredService<IHostEnvironment>();
-
-        app.UseResponseCompression();
-        app.UseCors(ApiShieldPackDefaults.CorsPolicyName);
-
-        app.Use(async (context, next) =>
+        if (app.ApplicationServices.GetService<ApiShieldPackMarkerService>() is null)
         {
-            var headers = context.Response.Headers;
-            var path = context.Request.Path.Value?.ToLowerInvariant() ?? string.Empty;
-
-            headers["X-Content-Type-Options"] = "nosniff";
-            headers["X-Frame-Options"] = "DENY";
-            headers["X-XSS-Protection"] = "1; mode=block";
-            headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
-            headers["Permissions-Policy"] =
-                "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()";
-            headers["Cross-Origin-Opener-Policy"] = "same-origin";
-            headers["Cross-Origin-Resource-Policy"] = "same-origin";
-
-            if (!headers.ContainsKey("Cache-Control"))
-            {
-                headers["Cache-Control"] = "no-store, no-cache, must-revalidate";
-            }
-
-            headers["Content-Security-Policy"] = BuildContentSecurityPolicy(environment, path);
-
-            await next();
-        });
-
-        return app;
-    }
-
-    private static string BuildContentSecurityPolicy(IHostEnvironment environment, string requestPath)
-    {
-        if (environment.IsDevelopment() && IsDevelopmentToolPath(requestPath))
-        {
-            return "default-src 'self'; " +
-                   "script-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
-                   "style-src 'self' 'unsafe-inline'; " +
-                   "img-src 'self' data: https:; " +
-                   "font-src 'self' data:; " +
-                   "frame-ancestors 'none'";
+            throw new InvalidOperationException(
+                "ApiShieldPack services have not been registered. Call services.AddApiShieldPack(...) before app.UseApiShieldPack().");
         }
 
-        return "default-src 'none'; frame-ancestors 'none'";
-    }
+        var options = app.ApplicationServices.GetRequiredService<IOptions<ApiShieldPackOptions>>().Value;
+        var environment = app.ApplicationServices.GetService<IHostEnvironment>();
+        var isDevelopment = environment?.IsDevelopment() ?? false;
 
-    private static bool IsDevelopmentToolPath(string requestPath)
-    {
-        return requestPath.StartsWith("/swagger", StringComparison.Ordinal) ||
-               requestPath.StartsWith("/scalar", StringComparison.Ordinal) ||
-               requestPath.StartsWith("/api-docs", StringComparison.Ordinal) ||
-               requestPath.StartsWith("/hangfire", StringComparison.Ordinal);
+        if (options.ForwardedHeaders.Enabled)
+        {
+            app.UseForwardedHeaders();
+        }
+
+        if (options.ProblemDetails.Enabled)
+        {
+            if (options.ProblemDetails.EnableExceptionHandler)
+            {
+                app.UseExceptionHandler();
+            }
+
+            if (options.ProblemDetails.EnableStatusCodePages)
+            {
+                app.UseStatusCodePages();
+            }
+        }
+
+        if (options.Hsts.Enabled && (options.Hsts.IncludeInDevelopment || !isDevelopment))
+        {
+            app.UseHsts();
+        }
+
+        if (options.SecurityHeaders.Enabled)
+        {
+            app.UseMiddleware<SecurityHeadersMiddleware>();
+        }
+
+        if (options.Compression.Enabled)
+        {
+            app.UseResponseCompression();
+        }
+
+        if (options.Cors.Enabled)
+        {
+            app.UseCors(ApiShieldPackDefaults.CorsPolicyName);
+        }
+
+        return app;
     }
 }
