@@ -4,7 +4,6 @@
     <RootNamespace>Cemsamy.AspNetCore.JwtSecurityCore</RootNamespace>
     <AssemblyName>Cemsamy.AspNetCore.JwtSecurityCore</AssemblyName>
     <PackageId>Cemsamy.AspNetCore.JwtSecurityCore</PackageId>
-    <Version>1.0.0</Version>
     <Description>JWT authentication primitives and Argon2 password hashing for ASP.NET Core APIs.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>aspnetcore;jwt;auth;argon2;security</PackageTags>

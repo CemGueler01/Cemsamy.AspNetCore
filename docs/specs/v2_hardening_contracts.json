@@ -1,0 +1,701 @@
+{
+  "schema_version": "1.0.0",
+  "project": "Cemsamy.AspNetCore",
+  "baseline_version": "1.0.0",
+  "target_version": "2.0.0",
+  "target_framework": "net10.0",
+  "feature_branch": "feat/v2-production-hardening",
+  "locked_paths_in_phase_b": [
+    "docs/specs/v2_hardening-design.md",
+    "docs/specs/v2_hardening_contracts.json",
+    "scripts/verify_v2_hardening.py",
+    ".agents/rules/autonomous-ioc-kernel.md",
+    ".agents/rules/dotnet-global-invariants.md",
+    ".agents/workflows/autonomous-feature.md"
+  ],
+  "packages": [
+    "Cemsamy.AspNetCore.ApiShieldPack",
+    "Cemsamy.AspNetCore.JwtSecurityCore",
+    "Cemsamy.AspNetCore.TokenRevocationKit",
+    "Cemsamy.AspNetCore.RateLimitingPolicyPack",
+    "Cemsamy.AspNetCore.ResilientHttpClientPack"
+  ],
+  "global_forbidden_patterns": [
+    {
+      "id": "GLOB-NO-CS1591-PRAGMA",
+      "scope": "src",
+      "regex": "#pragma\\s+warning\\s+disable[^\\n]*\\bCS1591\\b",
+      "message": "Suppressing CS1591 via #pragma in src/ violates public API XML doc invariant."
+    },
+    {
+      "id": "GLOB-NO-SKIPPED-TESTS",
+      "scope": "tests",
+      "regex": "\\[(Fact|Theory)\\s*\\([^\\]]*Skip\\s*=",
+      "message": "Skipped tests ([Fact(Skip=...)] / [Theory(Skip=...)]) are forbidden."
+    }
+  ],
+  "gates": {
+    "0": {
+      "name": "Foundation (Build, Packaging & Test Scaffolding)",
+      "type": "A",
+      "directory_build_props": {
+        "path": "Directory.Build.props",
+        "required_xml_properties": {
+          "TargetFramework": "net10.0",
+          "Version": "2.0.0",
+          "Nullable": "enable",
+          "TreatWarningsAsErrors": "true",
+          "EnableNETAnalyzers": "true",
+          "AnalysisLevel": "latest-recommended",
+          "EnforceCodeStyleInBuild": "true",
+          "GenerateDocumentationFile": "true",
+          "Deterministic": "true",
+          "IncludeSymbols": "true",
+          "SymbolPackageFormat": "snupkg",
+          "PublishRepositoryUrl": "true",
+          "EmbedUntrackedSources": "true"
+        },
+        "forbidden_regexes": [
+          {
+            "id": "FND-NO-CS1591",
+            "regex": "CS1591",
+            "message": "Directory.Build.props must NOT suppress CS1591 XML documentation warnings."
+          }
+        ]
+      },
+      "directory_packages_props": {
+        "path": "Directory.Packages.props",
+        "required_package_versions": [
+          "Microsoft.SourceLink.GitHub",
+          "Microsoft.NET.Test.Sdk",
+          "xunit",
+          "Microsoft.AspNetCore.TestHost",
+          "Microsoft.Extensions.TimeProvider.Testing"
+        ]
+      },
+      "required_files": [
+        "tests/Directory.Build.props"
+      ],
+      "required_test_projects": [
+        "tests/Cemsamy.AspNetCore.ApiShieldPack.Tests/Cemsamy.AspNetCore.ApiShieldPack.Tests.csproj",
+        "tests/Cemsamy.AspNetCore.JwtSecurityCore.Tests/Cemsamy.AspNetCore.JwtSecurityCore.Tests.csproj",
+        "tests/Cemsamy.AspNetCore.TokenRevocationKit.Tests/Cemsamy.AspNetCore.TokenRevocationKit.Tests.csproj",
+        "tests/Cemsamy.AspNetCore.RateLimitingPolicyPack.Tests/Cemsamy.AspNetCore.RateLimitingPolicyPack.Tests.csproj",
+        "tests/Cemsamy.AspNetCore.ResilientHttpClientPack.Tests/Cemsamy.AspNetCore.ResilientHttpClientPack.Tests.csproj"
+      ]
+    },
+    "1": {
+      "name": "Cemsamy.AspNetCore.ApiShieldPack",
+      "type": "B",
+      "module": "Cemsamy.AspNetCore.ApiShieldPack",
+      "src_dir": "src/Cemsamy.AspNetCore.ApiShieldPack",
+      "test_dir": "tests/Cemsamy.AspNetCore.ApiShieldPack.Tests",
+      "require_test_server": true,
+      "forbidden_patterns": [
+        {
+          "id": "ASP-F01-BREACH-HTTPS-COMPRESSION",
+          "regex": "\\bEnableForHttps\\s*=\\s*true\\b",
+          "message": "Unconditional EnableForHttps = true exposes BREACH risk; must default to false and bind from options."
+        },
+        {
+          "id": "ASP-F02-DEPRECATED-XSS-BLOCK",
+          "regex": "1;\\s*mode=block",
+          "message": "Deprecated X-XSS-Protection: 1; mode=block is forbidden by OWASP; default to \"0\" or omit."
+        },
+        {
+          "id": "ASP-F03-PATH-TOLOWER-ALLOC",
+          "regex": "\\.Path\\.Value\\??\\.ToLower(?:Invariant)?\\s*\\(",
+          "message": "Per-request Request.Path.Value.ToLowerInvariant() allocation is forbidden; use PathString.StartsWithSegments."
+        },
+        {
+          "id": "ASP-F04-PATH-STARTSWITH-PREFIX-BUG",
+          "regex": "\\.StartsWith\\s*\\(\\s*\"/",
+          "message": "Naive string.StartsWith(\"/...\") causes prefix bypass (/swagger matching /swagger-other); use PathString.StartsWithSegments."
+        },
+        {
+          "id": "ASP-F05-HARDCODED-BRAND-URN",
+          "regex": "urn:cemsamy:",
+          "message": "Hardcoded vendor brand URN urn:cemsamy: must not be emitted in API responses; default to RFC 9110 URI and make configurable."
+        },
+        {
+          "id": "ASP-F06-INLINE-USE-MIDDLEWARE",
+          "regex": "\\bapp\\.Use\\s*\\(\\s*async\\s*\\(",
+          "message": "Inline anonymous app.Use(async ...) header middleware is forbidden; use a dedicated SecurityHeadersMiddleware class."
+        },
+        {
+          "id": "ASP-F07-RAW-TRACEIDENTIFIER-EXTENSION",
+          "regex": "Extensions\\s*\\[[^\\]]+\\]\\s*=\\s*context\\.HttpContext\\.TraceIdentifier\\s*;",
+          "message": "traceId must prefer W3C Activity.Current?.Id ?? httpContext.TraceIdentifier."
+        },
+        {
+          "id": "ASP-F08-EMPTY-MODELERROR-PROJECTION",
+          "regex": "\\.Errors\\.Select\\s*\\([^)]*\\.ErrorMessage\\s*\\)",
+          "message": "Direct ModelError.ErrorMessage projection yields empty strings on binding exceptions; use ValidationProblemDetails(ModelState) or safe fallback."
+        }
+      ],
+      "required_patterns": [
+        {
+          "id": "ASP-R01-OPTIONS-CLASS",
+          "regex": "\\bclass\\s+ApiShieldPackOptions\\b",
+          "message": "ApiShieldPack must expose strongly-typed ApiShieldPackOptions."
+        },
+        {
+          "id": "ASP-R02-OPTIONS-VALIDATOR",
+          "regex": "IValidateOptions\\s*<\\s*ApiShieldPackOptions\\s*>",
+          "message": "ApiShieldPack must register IValidateOptions<ApiShieldPackOptions>."
+        },
+        {
+          "id": "ASP-R03-VALIDATE-ON-START",
+          "regex": "\\.ValidateOnStart\\s*\\(\\s*\\)",
+          "message": "ApiShieldPack must call ValidateOnStart()."
+        },
+        {
+          "id": "ASP-R04-ON-STARTING-HEADERS",
+          "regex": "\\.OnStarting\\s*\\(",
+          "message": "Security headers and Cache-Control must be applied in Response.OnStarting."
+        },
+        {
+          "id": "ASP-R05-DEDICATED-MIDDLEWARE",
+          "regex": "\\bclass\\s+\\w*SecurityHeadersMiddleware\\b",
+          "message": "ApiShieldPack must implement a dedicated SecurityHeadersMiddleware class."
+        },
+        {
+          "id": "ASP-R06-STARTS-WITH-SEGMENTS",
+          "regex": "\\.StartsWithSegments\\s*\\(",
+          "message": "Development tool path checks must use PathString.StartsWithSegments."
+        },
+        {
+          "id": "ASP-R07-ADD-PROBLEM-DETAILS",
+          "regex": "\\.AddProblemDetails\\s*\\(",
+          "message": "ApiShieldPack must register AddProblemDetails() for Minimal API compatibility."
+        },
+        {
+          "id": "ASP-R08-W3C-ACTIVITY-TRACEID",
+          "regex": "Activity\\.Current\\?\\.Id",
+          "message": "ProblemDetails traceId must use Activity.Current?.Id ?? httpContext.TraceIdentifier."
+        },
+        {
+          "id": "ASP-R09-HTTPS-COMPRESSION-DEFAULT-FALSE",
+          "regex": "EnableForHttps\\s*\\{\\s*get;\\s*set;\\s*\\}\\s*=\\s*false\\s*;",
+          "message": "EnableForHttps option must default to false (BREACH mitigation)."
+        }
+      ]
+    },
+    "2": {
+      "name": "Cemsamy.AspNetCore.JwtSecurityCore",
+      "type": "B",
+      "module": "Cemsamy.AspNetCore.JwtSecurityCore",
+      "src_dir": "src/Cemsamy.AspNetCore.JwtSecurityCore",
+      "test_dir": "tests/Cemsamy.AspNetCore.JwtSecurityCore.Tests",
+      "require_test_server": true,
+      "forbidden_patterns": [
+        {
+          "id": "JWT-F01-LEGACY-JWT-HANDLER",
+          "regex": "\\b(JwtSecurityTokenHandler|JwtSecurityToken|System\\.IdentityModel\\.Tokens\\.Jwt)\\b",
+          "message": "Legacy JwtSecurityTokenHandler is forbidden; use Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler."
+        },
+        {
+          "id": "JWT-F02-WALL-CLOCK",
+          "regex": "\\bDateTime(?:Offset)?\\.(?:Utc)?Now\\b",
+          "message": "Direct DateTime/DateTimeOffset.UtcNow is forbidden; inject TimeProvider."
+        },
+        {
+          "id": "JWT-F03-PLACEHOLDER-DEFAULTS",
+          "regex": "YOUR_KEY_HERE|YOUR_SUPER_LONG_SECRET|\"YourApplication\"|\"YourApplicationClient\"",
+          "message": "Hardcoded placeholder SecretKey/Issuer/Audience defaults are forbidden in JwtSecurityOptions."
+        },
+        {
+          "id": "JWT-F04-DISABLED-VALIDATION",
+          "regex": "\\b(ValidateLifetime|ValidateIssuerSigningKey|RequireSignedTokens|RequireExpirationTime)\\s*=\\s*false\\b",
+          "message": "Disabling lifetime, signature, or expiration validation is forbidden."
+        },
+        {
+          "id": "JWT-F05-BARE-CATCH",
+          "regex": "\\bcatch\\s*\\{",
+          "message": "Bare catch { } blocks swallowing all exceptions are forbidden."
+        },
+        {
+          "id": "JWT-F06-LEGACY-SHA256-CREATE",
+          "regex": "\\bSHA256\\.Create\\s*\\(",
+          "message": "Allocating SHA256.Create() is forbidden; use static SHA256.HashData."
+        },
+        {
+          "id": "JWT-F07-CHAR-LENGTH-KEY-CHECK",
+          "regex": "SecretKey\\.Length\\s*<",
+          "message": "Validating SecretKey by UTF-16 char Length is forbidden; validate UTF-8 byte count >= 32 bytes."
+        },
+        {
+          "id": "JWT-F08-EAGER-CONFIG-SNAPSHOT",
+          "regex": "\\.Get\\s*<\\s*(JwtSecurityOptions|Argon2Options)\\s*>\\s*\\(",
+          "message": "Eager section.Get<JwtSecurityOptions>() snapshot in DI causes Bearer/Service drift."
+        },
+        {
+          "id": "JWT-F09-SCOPED-CRYPTO-SERVICES",
+          "regex": "AddScoped\\s*<\\s*(IPasswordHasher|IJwtTokenService)\\b",
+          "message": "IPasswordHasher and IJwtTokenService must be registered as Singleton, not Scoped."
+        },
+        {
+          "id": "JWT-F10-NIST-PASSWORD-WHITESPACE",
+          "regex": "ThrowIfNullOrWhiteSpace\\s*\\(\\s*password\\b",
+          "message": "Rejecting whitespace passwords violates NIST SP 800-63B; reject only null/empty and enforce max byte length."
+        },
+        {
+          "id": "JWT-F11-SEQUENCE-EQUAL-HASH",
+          "regex": "\\.SequenceEqual\\s*\\(",
+          "message": "Non-constant-time SequenceEqual is forbidden in JwtSecurityCore; use CryptographicOperations.FixedTimeEquals."
+        }
+      ],
+      "required_patterns": [
+        {
+          "id": "JWT-R01-JWT-VALIDATOR",
+          "regex": "IValidateOptions\\s*<\\s*JwtSecurityOptions\\s*>",
+          "message": "JwtSecurityCore must register IValidateOptions<JwtSecurityOptions>."
+        },
+        {
+          "id": "JWT-R02-ARGON2-OPTIONS",
+          "regex": "\\bclass\\s+Argon2Options\\b",
+          "message": "JwtSecurityCore must expose strongly-typed Argon2Options."
+        },
+        {
+          "id": "JWT-R03-ARGON2-VALIDATOR",
+          "regex": "IValidateOptions\\s*<\\s*Argon2Options\\s*>",
+          "message": "JwtSecurityCore must register IValidateOptions<Argon2Options>."
+        },
+        {
+          "id": "JWT-R04-VALIDATE-ON-START",
+          "regex": "\\.ValidateOnStart\\s*\\(\\s*\\)",
+          "message": "JwtSecurityCore must call ValidateOnStart()."
+        },
+        {
+          "id": "JWT-R05-VALID-ALGORITHMS",
+          "regex": "\\bValidAlgorithms\\s*=",
+          "message": "TokenValidationParameters must explicitly pin ValidAlgorithms."
+        },
+        {
+          "id": "JWT-R06-FIXED-TIME-EQUALS",
+          "regex": "\\bCryptographicOperations\\.FixedTimeEquals\\b",
+          "message": "Password and refresh-token hash checks must use CryptographicOperations.FixedTimeEquals."
+        },
+        {
+          "id": "JWT-R07-JSON-WEB-TOKEN-HANDLER",
+          "regex": "\\bJsonWebTokenHandler\\b",
+          "message": "JwtSecurityCore must use Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler."
+        },
+        {
+          "id": "JWT-R08-TIME-PROVIDER",
+          "regex": "\\bTimeProvider\\b",
+          "message": "JwtSecurityCore must inject TimeProvider for deterministic token timing."
+        },
+        {
+          "id": "JWT-R09-ARGON2-SEMAPHORE",
+          "regex": "\\bSemaphoreSlim\\b",
+          "message": "Argon2PasswordHasher must guard concurrent hashing/verification with SemaphoreSlim."
+        },
+        {
+          "id": "JWT-R10-SINGLETON-HASHER",
+          "regex": "TryAddSingleton\\s*<\\s*IPasswordHasher\\b",
+          "message": "IPasswordHasher must be registered as Singleton."
+        },
+        {
+          "id": "JWT-R11-SINGLETON-TOKEN-SERVICE",
+          "regex": "TryAddSingleton\\s*<\\s*IJwtTokenService\\b",
+          "message": "IJwtTokenService must be registered as Singleton."
+        },
+        {
+          "id": "JWT-R12-UTF8-KEY-BYTE-COUNT",
+          "regex": "Encoding\\.UTF8\\.GetByteCount\\b",
+          "message": "HMAC signing key length must be validated in UTF-8 bytes (>= 32 bytes)."
+        },
+        {
+          "id": "JWT-R13-JTI-CLAIM",
+          "regex": "\\bJwtRegisteredClaimNames\\.Jti\\b",
+          "message": "Issued JWTs must include a unique jti claim for TokenRevocationKit interoperability."
+        }
+      ]
+    },
+    "3": {
+      "name": "Cemsamy.AspNetCore.TokenRevocationKit",
+      "type": "B",
+      "module": "Cemsamy.AspNetCore.TokenRevocationKit",
+      "src_dir": "src/Cemsamy.AspNetCore.TokenRevocationKit",
+      "test_dir": "tests/Cemsamy.AspNetCore.TokenRevocationKit.Tests",
+      "require_test_server": true,
+      "forbidden_patterns": [
+        {
+          "id": "TRK-F01-WALL-CLOCK",
+          "regex": "\\bDateTime(?:Offset)?\\.(?:Utc)?Now\\b",
+          "message": "Direct DateTime/DateTimeOffset.UtcNow is forbidden; inject TimeProvider."
+        },
+        {
+          "id": "TRK-F02-LEGACY-SHA256-CREATE",
+          "regex": "\\bSHA256\\.Create\\s*\\(",
+          "message": "Allocating SHA256.Create() is forbidden; use static SHA256.HashData / HMACSHA256.HashData."
+        },
+        {
+          "id": "TRK-F03-UNCONDITIONAL-FAIL-OPEN",
+          "regex": "catch\\s*\\(\\s*Exception\\s+\\w+\\s*\\)\\s*\\{\\s*_logger\\.Log\\w+\\([^;]*;\\s*return\\s+false\\s*;\\s*\\}",
+          "message": "Unconditional catch-all silent fail-open returning false is forbidden; honor TokenRevocationFailureMode."
+        },
+        {
+          "id": "TRK-F04-TOCTOU-TRYREMOVE",
+          "regex": "\\.TryRemove\\s*\\(\\s*[^,)]+,\\s*out\\s+_\\s*\\)",
+          "message": "Key-only ConcurrentDictionary.TryRemove(key, out _) causes TOCTOU deletion races; use KeyValuePair overload."
+        },
+        {
+          "id": "TRK-F05-DIRECT-NEW-INMEMORY",
+          "regex": "\\bnew\\s+InMemoryTokenBlacklistService\\s*\\(|InMemoryTokenBlacklistService\\s+\\w+\\s*=\\s*new\\s*\\(",
+          "message": "Do not directly instantiate unconfigured InMemoryTokenBlacklistService inside Hybrid/DI."
+        },
+        {
+          "id": "TRK-F06-DISTRIBUTED-CACHE-HIJACK",
+          "regex": "services\\.Any\\s*\\([^)]*typeof\\s*\\(\\s*IDistributedCache\\s*\\)",
+          "message": "Sniffing unkeyed IDistributedCache causes silent MemoryDistributedCache hijack in Redis mode."
+        },
+        {
+          "id": "TRK-F07-EAGER-CONFIG-SNAPSHOT",
+          "regex": "\\.Get\\s*<\\s*TokenRevocationOptions\\s*>\\s*\\(",
+          "message": "Eager section.Get<TokenRevocationOptions>() snapshot in DI causes split-brain with IOptions<T>."
+        },
+        {
+          "id": "TRK-F08-SILENT-INMEMORY-FALLBACK",
+          "regex": "_\\s*=>\\s*[^;]*InMemoryTokenBlacklistService",
+          "message": "Unknown TokenRevocationProvider enum values must throw, never silently fall back to InMemory."
+        },
+        {
+          "id": "TRK-F09-PLAINTEXT-TOKEN-LOG",
+          "regex": "_logger\\.Log(?:Trace|Debug|Information|Warning|Error|Critical)\\s*\\([^;]*,\\s*token\\s*[,)]",
+          "message": "Plaintext token variables must NEVER be passed as arguments to logger calls."
+        }
+      ],
+      "required_patterns": [
+        {
+          "id": "TRK-R01-FAILURE-MODE-ENUM",
+          "regex": "\\benum\\s+TokenRevocationFailureMode\\b",
+          "message": "TokenRevocationKit must expose TokenRevocationFailureMode (FailClosed / FailOpen / Throw)."
+        },
+        {
+          "id": "TRK-R02-FAIL-CLOSED-DEFAULT",
+          "regex": "FailureMode\\s*\\{\\s*get;\\s*set;\\s*\\}\\s*=\\s*TokenRevocationFailureMode\\.FailClosed\\s*;",
+          "message": "TokenRevocationOptions.FailureMode must default to FailClosed."
+        },
+        {
+          "id": "TRK-R03-OPTIONS-VALIDATOR",
+          "regex": "IValidateOptions\\s*<\\s*TokenRevocationOptions\\s*>",
+          "message": "TokenRevocationKit must register IValidateOptions<TokenRevocationOptions>."
+        },
+        {
+          "id": "TRK-R04-VALIDATE-ON-START",
+          "regex": "\\.ValidateOnStart\\s*\\(\\s*\\)",
+          "message": "TokenRevocationKit must call ValidateOnStart()."
+        },
+        {
+          "id": "TRK-R05-TIME-PROVIDER",
+          "regex": "\\bTimeProvider\\b",
+          "message": "TokenRevocationKit must inject TimeProvider for deterministic TTL & expiry handling."
+        },
+        {
+          "id": "TRK-R06-OCE-GUARD",
+          "regex": "catch\\s*\\(\\s*OperationCanceledException\\b",
+          "message": "Redis/Hybrid stores must explicitly rethrow caller OperationCanceledException."
+        },
+        {
+          "id": "TRK-R07-STATIC-HASH-DATA",
+          "regex": "(?:SHA256|HMACSHA256)\\.HashData\\s*\\(",
+          "message": "TokenHashUtility must use static SHA256.HashData / HMACSHA256.HashData."
+        },
+        {
+          "id": "TRK-R08-BOUNDED-INMEMORY",
+          "regex": "\\bMaxInMemoryEntries\\b",
+          "message": "In-memory blacklist must enforce a bounded MaxInMemoryEntries limit."
+        }
+      ]
+    },
+    "4": {
+      "name": "Cemsamy.AspNetCore.RateLimitingPolicyPack",
+      "type": "B",
+      "module": "Cemsamy.AspNetCore.RateLimitingPolicyPack",
+      "src_dir": "src/Cemsamy.AspNetCore.RateLimitingPolicyPack",
+      "test_dir": "tests/Cemsamy.AspNetCore.RateLimitingPolicyPack.Tests",
+      "require_test_server": true,
+      "forbidden_patterns": [
+        {
+          "id": "RLP-F01-SPOOFABLE-HEADERS",
+          "regex": "(?i)X-Forwarded-For|X-Real-IP|CF-Connecting-IP|True-Client-IP|X-Client-IP|X-User-Id",
+          "message": "Direct reads of spoofable proxy/user headers are forbidden; rely on Connection.RemoteIpAddress (after UseForwardedHeaders) and verified User claims."
+        },
+        {
+          "id": "RLP-F02-RAW-REMOTE-IP-TOSTRING",
+          "regex": "RemoteIpAddress\\??\\.ToString\\s*\\(",
+          "message": "Raw RemoteIpAddress.ToString() bypasses IPv4-mapped unwrapping and IPv6 /64 subnet masking."
+        },
+        {
+          "id": "RLP-F03-WRONG-429-CONTENT-TYPE",
+          "regex": "\\.ContentType\\s*=\\s*\"application/json\"",
+          "message": "429 responses must emit RFC 9457 application/problem+json, not application/json."
+        },
+        {
+          "id": "RLP-F04-LOSSY-F0-RETRY-AFTER",
+          "regex": "\\.ToString\\s*\\(\\s*\"F\\d*\"",
+          "message": "Formatting Retry-After with \"F0\" causes Retry-After: 0 and header/body mismatch; use Math.Max(1L, (long)Math.Ceiling(...))."
+        },
+        {
+          "id": "RLP-F05-UNNAMESPACED-FALLBACK-KEY",
+          "regex": "RemoteIpAddress[^\\n;]*\\?\\?\\s*\"(anonymous|unknown)\"",
+          "message": "Hardcoded unnamespaced \"anonymous\"/\"unknown\" fallback partition key is forbidden."
+        },
+        {
+          "id": "RLP-F06-HARDCODED-BRAND-URN",
+          "regex": "urn:cemsamy:",
+          "message": "Hardcoded vendor brand URN urn:cemsamy: must not be emitted; default to RFC 6585 URI and make configurable."
+        },
+        {
+          "id": "RLP-F07-QUERYSTRING-IN-INSTANCE",
+          "regex": "Instance\\s*=[^\\n;]*(QueryString|GetDisplayUrl|GetEncodedUrl)",
+          "message": "ProblemDetails.Instance must never include QueryString (risks leaking tokens/secrets)."
+        }
+      ],
+      "required_patterns": [
+        {
+          "id": "RLP-R01-OPTIONS-CLASS",
+          "regex": "\\bclass\\s+RateLimitingPolicyPackOptions\\b",
+          "message": "RateLimitingPolicyPack must expose strongly-typed RateLimitingPolicyPackOptions."
+        },
+        {
+          "id": "RLP-R02-OPTIONS-VALIDATOR",
+          "regex": "IValidateOptions\\s*<\\s*RateLimitingPolicyPackOptions\\s*>",
+          "message": "RateLimitingPolicyPack must register IValidateOptions<RateLimitingPolicyPackOptions>."
+        },
+        {
+          "id": "RLP-R03-VALIDATE-ON-START",
+          "regex": "\\.ValidateOnStart\\s*\\(\\s*\\)",
+          "message": "RateLimitingPolicyPack must call ValidateOnStart()."
+        },
+        {
+          "id": "RLP-R04-429-STATUS-CODE",
+          "regex": "RejectionStatusCode\\s*=\\s*StatusCodes\\.Status429TooManyRequests",
+          "message": "RateLimiterOptions.RejectionStatusCode must be explicitly set to 429."
+        },
+        {
+          "id": "RLP-R05-PROBLEM-JSON",
+          "regex": "application/problem\\+json",
+          "message": "429 rejection handler must write application/problem+json."
+        },
+        {
+          "id": "RLP-R06-HAS-STARTED-GUARD",
+          "regex": "Response\\.HasStarted",
+          "message": "OnRejected must guard against Response.HasStarted."
+        },
+        {
+          "id": "RLP-R07-CACHE-CONTROL-NO-STORE",
+          "regex": "CacheControl\\s*=\\s*\"no-store\"",
+          "message": "429 responses must set Cache-Control: no-store."
+        },
+        {
+          "id": "RLP-R08-IPV4-MAPPED-UNWRAP",
+          "regex": "IsIPv4MappedToIPv6",
+          "message": "IP normalizer must check IsIPv4MappedToIPv6 before IPv6 subnet masking."
+        },
+        {
+          "id": "RLP-R09-MAP-TO-IPV4",
+          "regex": "MapToIPv4\\s*\\(\\s*\\)",
+          "message": "IP normalizer must unwrap IPv4-mapped IPv6 via MapToIPv4()."
+        },
+        {
+          "id": "RLP-R10-W3C-TRACEID",
+          "regex": "Activity\\.Current\\?\\.Id",
+          "message": "429 ProblemDetails must include W3C Activity.Current?.Id ?? TraceIdentifier."
+        },
+        {
+          "id": "RLP-R11-CEILING-RETRY-AFTER",
+          "regex": "Math\\.Ceiling\\s*\\(",
+          "message": "Retry-After calculation must use Math.Ceiling consistently across header and body."
+        }
+      ]
+    },
+    "5": {
+      "name": "Cemsamy.AspNetCore.ResilientHttpClientPack",
+      "type": "B",
+      "module": "Cemsamy.AspNetCore.ResilientHttpClientPack",
+      "src_dir": "src/Cemsamy.AspNetCore.ResilientHttpClientPack",
+      "test_dir": "tests/Cemsamy.AspNetCore.ResilientHttpClientPack.Tests",
+      "require_test_server": false,
+      "forbidden_patterns": [
+        {
+          "id": "RHC-F01-BARE-STANDARD-RESILIENCE",
+          "regex": "\\.AddStandardResilienceHandler\\s*\\(\\s*\\)",
+          "message": "Bare parameterless AddStandardResilienceHandler() retries non-idempotent POST/PATCH unconditionally."
+        },
+        {
+          "id": "RHC-F02-CERT-BYPASS",
+          "regex": "DangerousAcceptAnyServerCertificateValidator|ServerCertificateCustomValidationCallback\\s*=[^;]*=>\\s*true",
+          "message": "TLS certificate validation bypass is strictly forbidden."
+        },
+        {
+          "id": "RHC-F03-SHARED-COOKIES-DEFAULT",
+          "regex": "\\bUseCookies\\s*=\\s*true\\b",
+          "message": "Enabling UseCookies = true by default causes cross-user cookie leakage on pooled SocketsHttpHandler."
+        },
+        {
+          "id": "RHC-F04-AUTO-REDIRECT-DEFAULT",
+          "regex": "\\bAllowAutoRedirect\\s*=\\s*true\\b",
+          "message": "Enabling AllowAutoRedirect = true by default leaks custom secret headers and widens SSRF."
+        },
+        {
+          "id": "RHC-F05-LEGACY-POLLY-V7",
+          "regex": "Microsoft\\.Extensions\\.Http\\.Polly|AddPolicyHandler|AddTransientHttpErrorPolicy",
+          "message": "Legacy Polly v7 HTTP adapters are forbidden; use Microsoft.Extensions.Http.Resilience (Polly v8)."
+        },
+        {
+          "id": "RHC-F06-DIRECT-NEW-HTTPCLIENT",
+          "regex": "\\bnew\\s+HttpClient\\s*\\(",
+          "message": "Direct new HttpClient() instantiation is forbidden; use IHttpClientFactory."
+        },
+        {
+          "id": "RHC-F07-WRONG-OUTCOME-REQUEST-METHOD",
+          "regex": "Outcome\\.Result\\??\\.RequestMessage\\??\\.Method",
+          "message": "Reading Method from Outcome.Result?.RequestMessage fails on exceptions (Result is null); use args.Context.GetRequestMessage()."
+        },
+        {
+          "id": "RHC-F08-DESTRUCTIVE-PRIMARY-HANDLER",
+          "regex": "ConfigurePrimaryHttpMessageHandler\\s*\\(\\s*\\(\\s*\\)\\s*=>\\s*new\\s+(SocketsHttpHandler|HttpClientHandler)",
+          "message": "Destructive primary handler replacement breaks TestServer and mock handlers; mutate existing handler if SocketsHttpHandler."
+        },
+        {
+          "id": "RHC-F09-HTTPCLIENTHANDLER-CAST",
+          "regex": "\\(\\s*HttpClientHandler\\s*\\)|\\bis\\s+HttpClientHandler\\b",
+          "message": "Casting primary handler to HttpClientHandler fails on .NET 10 SocketsHttpHandler."
+        }
+      ],
+      "required_patterns": [
+        {
+          "id": "RHC-R01-PACK-OPTIONS",
+          "regex": "\\bclass\\s+ResilientHttpClientPackOptions\\b",
+          "message": "ResilientHttpClientPack must expose ResilientHttpClientPackOptions."
+        },
+        {
+          "id": "RHC-R02-CLIENT-OPTIONS",
+          "regex": "\\bclass\\s+ResilientHttpClientOptions\\b",
+          "message": "ResilientHttpClientPack must expose ResilientHttpClientOptions."
+        },
+        {
+          "id": "RHC-R03-OPTIONS-VALIDATOR",
+          "regex": "IValidateOptions\\s*<\\s*ResilientHttpClientOptions\\s*>",
+          "message": "ResilientHttpClientPack must register IValidateOptions<ResilientHttpClientOptions>."
+        },
+        {
+          "id": "RHC-R04-VALIDATE-ON-START",
+          "regex": "\\.ValidateOnStart\\s*\\(\\s*\\)",
+          "message": "ResilientHttpClientPack must call ValidateOnStart()."
+        },
+        {
+          "id": "RHC-R05-INFINITE-CLIENT-TIMEOUT",
+          "regex": "Timeout\\.InfiniteTimeSpan",
+          "message": "HttpClient.Timeout must be set to Timeout.InfiniteTimeSpan so Polly owns timeout hierarchy."
+        },
+        {
+          "id": "RHC-R06-DISABLE-COOKIES-DEFAULT",
+          "regex": "UseCookies\\s*\\{\\s*get;\\s*set;\\s*\\}\\s*=\\s*false\\s*;",
+          "message": "Transport.UseCookies must default to false."
+        },
+        {
+          "id": "RHC-R07-DISABLE-REDIRECT-DEFAULT",
+          "regex": "AllowAutoRedirect\\s*\\{\\s*get;\\s*set;\\s*\\}\\s*=\\s*false\\s*;",
+          "message": "Transport.AllowAutoRedirect must default to false."
+        },
+        {
+          "id": "RHC-R08-POOLED-CONNECTION-LIFETIME",
+          "regex": "\\bPooledConnectionLifetime\\b",
+          "message": "SocketsHttpHandler must explicitly configure PooledConnectionLifetime for DNS refresh."
+        },
+        {
+          "id": "RHC-R09-IDEMPOTENCY-GUARD",
+          "regex": "GetRequestMessage\\s*\\(\\s*\\)|DisableForUnsafeHttpMethods\\s*\\(\\s*\\)",
+          "message": "Retry predicate must enforce HTTP method idempotency via Context.GetRequestMessage() or DisableForUnsafeHttpMethods()."
+        },
+        {
+          "id": "RHC-R10-SAMPLING-DURATION-RULE",
+          "regex": "\\bSamplingDuration\\b",
+          "message": "Circuit breaker SamplingDuration (>= 2 * AttemptTimeout) must be configured and validated."
+        }
+      ]
+    },
+    "6": {
+      "name": "Release Docs, CHANGELOG & CI/CD Gate",
+      "type": "A",
+      "changelog": {
+        "path": "CHANGELOG.md",
+        "required_regexes": [
+          {
+            "id": "REL-CHANGELOG-V2",
+            "regex": "\\[?2\\.0\\.0\\]?",
+            "message": "CHANGELOG.md must document release 2.0.0."
+          },
+          {
+            "id": "REL-CHANGELOG-V1",
+            "regex": "\\[?1\\.0\\.0\\]?",
+            "message": "CHANGELOG.md must retain 1.0.0 release entry."
+          },
+          {
+            "id": "REL-CHANGELOG-BREAKING",
+            "regex": "(?i)breaking\\s+changes",
+            "message": "CHANGELOG.md must include a Breaking Changes section for 2.0.0."
+          },
+          {
+            "id": "REL-CHANGELOG-MIGRATION",
+            "regex": "(?i)migration",
+            "message": "CHANGELOG.md must include a Migration Guide for 1.0.0 -> 2.0.0."
+          }
+        ]
+      },
+      "root_readme": {
+        "path": "README.md",
+        "required_regexes": [
+          {
+            "id": "REL-README-V2",
+            "regex": "2\\.0\\.0",
+            "message": "Root README.md must reference v2.0.0."
+          }
+        ],
+        "forbidden_regexes": [
+          {
+            "id": "REL-README-STALE-V1",
+            "regex": "current launch version:\\s*`1\\.0\\.0`",
+            "message": "Root README.md still lists stale launch version 1.0.0."
+          }
+        ]
+      },
+      "workflows": {
+        "ci_path": ".github/workflows/ci.yml",
+        "ci_required_regexes": [
+          {
+            "id": "CI-DOTNET-BUILD",
+            "regex": "dotnet\\s+build\\b",
+            "message": "ci.yml must run dotnet build."
+          },
+          {
+            "id": "CI-DOTNET-TEST",
+            "regex": "dotnet\\s+test\\b",
+            "message": "ci.yml must run dotnet test."
+          },
+          {
+            "id": "CI-DOTNET-PACK",
+            "regex": "dotnet\\s+pack\\b",
+            "message": "ci.yml must run dotnet pack."
+          },
+          {
+            "id": "CI-ORACLE-CHECK",
+            "regex": "verify_v2_hardening\\.py",
+            "message": "ci.yml must invoke scripts/verify_v2_hardening.py."
+          }
+        ],
+        "publish_path": ".github/workflows/publish.yml",
+        "publish_required_order": [
+          "dotnet build",
+          "dotnet test",
+          "dotnet pack",
+          "dotnet nuget push"
+        ]
+      }
+    }
+  }
+}

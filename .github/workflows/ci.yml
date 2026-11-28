@@ -1,0 +1,45 @@
+name: ci
+
+on:
+  push:
+    branches:
+      - main
+      - 'feat/**'
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Restore
+        run: dotnet restore Cemsamy.AspNetCore.sln
+
+      - name: Build
+        run: dotnet build Cemsamy.AspNetCore.sln -c Release --no-restore -p:ContinuousIntegrationBuild=true
+
+      - name: Test
+        run: dotnet test Cemsamy.AspNetCore.sln -c Release --no-build --verbosity normal --blame-hang-timeout 30s
+
+      - name: Pack
+        run: dotnet pack Cemsamy.AspNetCore.sln -c Release --no-build -o artifacts
+
+      - name: Verify v2 hardening contracts
+        run: python3 scripts/verify_v2_hardening.py --all
