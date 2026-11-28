@@ -1,41 +1,48 @@
 # Cemsamy.AspNetCore.JwtSecurityCore
 
-`Cemsamy.AspNetCore.JwtSecurityCore` provides JWT token issuance, JWT bearer registration, and Argon2id password hashing for ASP.NET Core APIs.
+`Cemsamy.AspNetCore.JwtSecurityCore` provides production-hardened JWT token issuance, ASP.NET Core JWT bearer authentication, and OWASP-compliant Argon2id password hashing for `.NET 10` APIs.
 
 ## Target
 
-- `.NET 10 LTS`
-- namespace: `Cemsamy.AspNetCore.JwtSecurityCore`
+- `.NET 10 LTS` (`net10.0`)
+- Namespace: `Cemsamy.AspNetCore.JwtSecurityCore`
 
 ## Install
 
 ```bash
-dotnet add package Cemsamy.AspNetCore.JwtSecurityCore
+dotnet add package Cemsamy.AspNetCore.JwtSecurityCore --version 2.0.0
 ```
 
-## Public API
+## Key Features (v2.0.0)
 
-- `services.AddJwtSecurityCore(configuration)`
-- `IPasswordHasher`
-- `IJwtTokenService`
-- `Argon2PasswordHasher`
-- `JwtTokenService`
+- **Fail-Fast Startup Validation (`ValidateOnStart`)**:
+  - `JwtSecurityOptionsValidator` enforces UTF-8 byte length (`>= 32` bytes for `HS256`, `>= 48` for `HS384`, `>= 64` for `HS512`), rejects known placeholder/low-entropy secrets and default identity placeholders, and bounds token lifetimes and `ClockSkew`.
+  - `Argon2OptionsValidator` enforces OWASP Password Storage Cheat Sheet minimums (`m >= 19456` KiB, `t >= 2`, `p >= 1`, `salt >= 16` bytes) and bounded verification ceilings.
+- **Hardened JWT Issuance & Validation (`JsonWebTokenHandler`)**:
+  - Emits `at+jwt` access tokens and `rt+jwt` refresh tokens with `jti`, `sub`, `iat`, `nbf`, `exp`, and `token_type` claims via injectable `TimeProvider`.
+  - Pins `ValidAlgorithms` (`HS256`/`HS384`/`HS512`), `RequireSignedTokens = true`, `RequireExpirationTime = true`, `ValidTypes`, and derives a separate refresh signing key via `HKDF-SHA256` when `RefreshTokenSecretKey` is not explicitly configured.
+  - Supports zero-downtime key rotation via `SigningKeyId` and `PreviousSigningKeys`.
+  - Synchronizes `TokenValidationParameters` between `IJwtTokenService` and `JwtBearerOptions` via `IOptionsMonitor<JwtSecurityOptions>`.
+- **OWASP Argon2id Password Hashing (`Argon2PasswordHasher`)**:
+  - Bounded concurrency via `SemaphoreSlim`, strict PHC pre-parsing before memory allocation, constant-time `CryptographicOperations.FixedTimeEquals`, explicit `ZeroMemory`, `SuccessRehashNeeded` parameter upgrade detection, and NIST SP 800-63B password handling (whitespace permitted, UTF-8 byte length capped).
 
 ## Configuration
 
-Add a `Jwt` section to `appsettings.json`:
+Configure `Jwt` via user secrets, environment variables, or a secret store (never commit signing keys):
 
 ```json
 {
   "Jwt": {
-    "SecretKey": "YOUR_SUPER_LONG_SECRET_KEY_AT_LEAST_32_CHARS",
-    "Issuer": "YourApplication",
-    "Audience": "YourApplicationClient",
-    "AccessTokenExpirationMinutes": 60,
+    "Issuer": "https://auth.example.com",
+    "Audience": "https://api.example.com",
+    "SigningKeyId": "key-2026-01",
+    "AccessTokenExpirationMinutes": 15,
     "RefreshTokenExpirationDays": 7
   }
 }
 ```
+
+Set `Jwt__SecretKey` in the environment (at least 32 UTF-8 bytes of high-entropy key material for `HS256`).
 
 ## Program.cs
 
@@ -45,7 +52,12 @@ using Cemsamy.AspNetCore.JwtSecurityCore;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
-builder.Services.AddJwtSecurityCore(builder.Configuration);
+builder.Services.AddJwtSecurityCore(
+    builder.Configuration,
+    configureJwtBearer: bearer =>
+    {
+        // Optional hook for external checks such as TokenRevocationKit
+    });
 
 var app = builder.Build();
 
@@ -56,39 +68,40 @@ app.MapControllers();
 app.Run();
 ```
 
-## Minimal Usage
+## Usage
 
 ```csharp
-public sealed class AuthService
+public sealed class AuthService(IPasswordHasher passwordHasher, IJwtTokenService jwtTokenService)
 {
-    private readonly IPasswordHasher _passwordHasher;
-    private readonly IJwtTokenService _jwtTokenService;
-
-    public AuthService(IPasswordHasher passwordHasher, IJwtTokenService jwtTokenService)
-    {
-        _passwordHasher = passwordHasher;
-        _jwtTokenService = jwtTokenService;
-    }
-
-    public (string AccessToken, string RefreshToken) SignIn(
+    public async Task<JwtTokenPair> SignInAsync(
         Guid userId,
         string email,
         string role,
         string password,
-        string storedHash)
+        string storedHash,
+        CancellationToken cancellationToken)
     {
-        if (!_passwordHasher.VerifyPassword(password, storedHash))
+        var verification = await passwordHasher.VerifyPasswordAsync(password, storedHash, cancellationToken);
+        if (verification == PasswordVerificationResult.Failed)
         {
             throw new UnauthorizedAccessException("Invalid credentials.");
         }
 
-        return _jwtTokenService.GenerateTokens(userId, email, role);
+        if (verification == PasswordVerificationResult.SuccessRehashNeeded)
+        {
+            var upgradedHash = await passwordHasher.HashPasswordAsync(password, cancellationToken);
+            // Persist upgradedHash
+        }
+
+        return jwtTokenService.GenerateTokens(userId, email, role);
     }
 }
 ```
 
-## Notes
+## Breaking Changes from v1.0.0
 
-- `Jwt:SecretKey` must be at least `32` characters long.
-- The package registers JWT bearer authentication, but your app still needs `UseAuthentication()` and `UseAuthorization()`.
-- Refresh tokens are emitted as signed JWTs and can be hashed before persistence.
+- `JwtSecurityOptions` no longer defines default placeholder `SecretKey`, `Issuer`, or `Audience` values; startup validation fails fast if unconfigured.
+- `AccessTokenExpirationMinutes` defaults to `15` (was `60`), `ClockSkew` defaults to `30s`, `MapInboundClaims` defaults to `false`, and `JwtBearerOptions.IncludeErrorDetails` defaults to `false`.
+- `IPasswordHasher` and `IJwtTokenService` are registered as `Singleton` instead of `Scoped`.
+- `IPasswordHasher.VerifyPassword` returns `PasswordVerificationResult` and returns `Failed` on malformed inputs instead of throwing.
+- `IJwtTokenService` replaces `ValidateToken` and `ExtractUserIdFromRefreshToken` with `ValidateAccessTokenAsync` and lifetime-enforced `ValidateRefreshTokenAsync`, returning `JwtTokenPair` and `JwtTokenValidationResult`.
