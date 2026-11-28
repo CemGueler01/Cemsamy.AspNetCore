@@ -21,6 +21,7 @@ dotnet add package Cemsamy.AspNetCore.TokenRevocationKit --version 2.0.0
 - **Direct `StackExchange.Redis` Integration (`ITokenRevocationRedisStore`)**:
   - Never hijacks or mutates the host application's `IDistributedCache`.
   - Properly disposes kit-owned `IConnectionMultiplexer` instances while preserving host-provided multiplexers when `UseExistingConnectionMultiplexer = true`.
+  - Kit-owned Redis connections default `AbortOnConnectFail = false` (unless explicitly overridden in `RedisConnectionString`) so transient startup outages do not crash host startup or poison the singleton connection and instead follow `FailureMode`.
   - Stores 8-byte UTC expiration timestamps with atomic Lua monotonic TTL extension (`max(existing, new)`).
 - **Bounded Memory & Zero-TOCTOU Sweeps (`InMemoryTokenBlacklistService`)**:
   - Enforces `MaxInMemoryEntries` (`TokenRevocationCapacityExceededException`), uses throttled periodic sweeps via `Interlocked`, and removes expired entries atomically using `KeyValuePair` CAS semantics.

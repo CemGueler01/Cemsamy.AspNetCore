@@ -27,8 +27,19 @@ internal sealed class KitOwnedRedisConnectionHolder : IDisposable, IAsyncDisposa
                     "TokenRevocation:RedisConnectionString is required when UseExistingConnectionMultiplexer is false.");
             }
 
-            return ConnectionMultiplexer.Connect(connectionString);
+            return ConnectionMultiplexer.Connect(ParseConfigurationOptions(connectionString));
         }, LazyThreadSafetyMode.ExecutionAndPublication);
+    }
+
+    internal static ConfigurationOptions ParseConfigurationOptions(string connectionString)
+    {
+        var configOptions = ConfigurationOptions.Parse(connectionString);
+        if (!connectionString.Contains("abortConnect", StringComparison.OrdinalIgnoreCase))
+        {
+            configOptions.AbortOnConnectFail = false;
+        }
+
+        return configOptions;
     }
 
     internal bool IsDisposed => Volatile.Read(ref _disposed) == 1;

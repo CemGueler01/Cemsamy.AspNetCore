@@ -224,6 +224,22 @@ public sealed class RedisAndHybridTokenBlacklistTests
         var missing = await store.TryGetRevocationAsync("trk:missing");
         Assert.False(missing.Found);
     }
+
+    [Fact]
+    public void KitOwnedRedisConnectionHolder_DefaultsAbortOnConnectFailToFalse()
+    {
+        var parsed = KitOwnedRedisConnectionHolder.ParseConfigurationOptions("localhost:6379");
+
+        Assert.False(parsed.AbortOnConnectFail);
+    }
+
+    [Fact]
+    public void KitOwnedRedisConnectionHolder_RespectsExplicitAbortConnectTrue()
+    {
+        var parsed = KitOwnedRedisConnectionHolder.ParseConfigurationOptions("localhost:6379,abortConnect=true");
+
+        Assert.True(parsed.AbortOnConnectFail);
+    }
 }
 
 public class RecordingDatabaseProxy : DispatchProxy

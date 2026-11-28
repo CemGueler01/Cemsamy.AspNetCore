@@ -160,7 +160,7 @@ Production hardening release across all 5 packages targeting `.NET 10 LTS` (`net
 2. Configure `BaseAddress` for `ExternalAuth` and `ExternalApi` via `ResilientHttpClientPackOptions` or `appsettings.json`, and handle `3xx` redirects or cookies explicitly if an integration specifically depends on them (`Transport.AllowAutoRedirect` / `Transport.UseCookies`).
 3. If calling `AddToolkitResilience(...)` on custom `IHttpClientBuilder` pipelines that previously relied on `AddStandardResilienceHandler()`, replace `AddStandardResilienceHandler()` with `AddToolkitResilience(...)` or `AddToolkitStandardResilience(...)`.
 
-## [1.0.0] - 2026-03-01
+## [1.0.0] - 2026-04-01
 
 Initial release of the 5-package `Cemsamy.AspNetCore` suite for `.NET 10`:
 
