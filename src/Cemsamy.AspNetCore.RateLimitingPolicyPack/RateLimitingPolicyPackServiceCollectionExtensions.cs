@@ -1,18 +1,21 @@
-using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace Cemsamy.AspNetCore.RateLimitingPolicyPack;
 
+internal sealed class RateLimitingPolicyPackMarkerService;
+
 /// <summary>
-/// Service registration helpers for the rate-limiting pack.
+/// Service registration helpers for <c>Cemsamy.AspNetCore.RateLimitingPolicyPack</c>.
 /// </summary>
 public static class RateLimitingPolicyPackServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers the standard rate-limiting policies and standardized 429 rejection response handler.
+    /// Registers the standard rate-limiting policies and RFC 9457 HTTP 429 rejection handler using default options.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The updated service collection.</returns>
@@ -20,63 +23,81 @@ public static class RateLimitingPolicyPackServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services.AddRateLimiter(options =>
-        {
-            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-
-            options.AddPolicy(
-                RateLimitingPolicyNames.Auth,
-                context => CreateSlidingWindowLimiter(context, permitLimit: 10, window: TimeSpan.FromMinutes(1), segmentsPerWindow: 4));
-
-            options.AddPolicy(
-                RateLimitingPolicyNames.PasswordReset,
-                context => CreateSlidingWindowLimiter(context, permitLimit: 3, window: TimeSpan.FromMinutes(5), segmentsPerWindow: 5));
-
-            options.AddPolicy(
-                RateLimitingPolicyNames.Api,
-                context => CreateSlidingWindowLimiter(context, permitLimit: 60, window: TimeSpan.FromMinutes(1), segmentsPerWindow: 4));
-
-            options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(
-                context => CreateSlidingWindowLimiter(context, permitLimit: 60, window: TimeSpan.FromMinutes(1), segmentsPerWindow: 4));
-
-            options.OnRejected = async (context, cancellationToken) =>
-            {
-                context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-                context.HttpContext.Response.ContentType = "application/json";
-
-                var retryAfter = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfterValue)
-                    ? retryAfterValue.TotalSeconds
-                    : 60;
-
-                context.HttpContext.Response.Headers.RetryAfter = retryAfter.ToString("F0", System.Globalization.CultureInfo.InvariantCulture);
-
-                await context.HttpContext.Response.WriteAsJsonAsync(new
-                {
-                    error = "rate_limit_exceeded",
-                    message = "Too many requests. Please try again later.",
-                    retryAfterSeconds = (int)Math.Ceiling(retryAfter)
-                }, cancellationToken);
-            };
-        });
-
-        return services;
+        services.AddOptions<RateLimitingPolicyPackOptions>();
+        return AddRateLimitingPolicyPackCore(services, configure: null);
     }
 
-    private static RateLimitPartition<string> CreateSlidingWindowLimiter(
-        HttpContext context,
-        int permitLimit,
-        TimeSpan window,
-        int segmentsPerWindow)
+    /// <summary>
+    /// Registers the standard rate-limiting policies and RFC 9457 HTTP 429 rejection handler
+    /// with programmatic configuration.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configure">A delegate to configure <see cref="RateLimitingPolicyPackOptions"/>.</param>
+    /// <returns>The updated service collection.</returns>
+    public static IServiceCollection AddRateLimitingPolicyPack(
+        this IServiceCollection services,
+        Action<RateLimitingPolicyPackOptions> configure)
     {
-        return RateLimitPartition.GetSlidingWindowLimiter(
-            partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
-            factory: _ => new SlidingWindowRateLimiterOptions
-            {
-                PermitLimit = permitLimit,
-                Window = window,
-                SegmentsPerWindow = segmentsPerWindow,
-                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-                QueueLimit = 0
-            });
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configure);
+
+        services.AddOptions<RateLimitingPolicyPackOptions>();
+        return AddRateLimitingPolicyPackCore(services, configure);
+    }
+
+    /// <summary>
+    /// Registers the standard rate-limiting policies and RFC 9457 HTTP 429 rejection handler
+    /// bound from configuration with optional programmatic overrides.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configuration">The application configuration.</param>
+    /// <param name="sectionName">
+    /// The configuration section name. Defaults to <see cref="RateLimitingPolicyPackOptions.SectionName"/>.
+    /// </param>
+    /// <param name="configure">An optional delegate applied after configuration binding.</param>
+    /// <returns>The updated service collection.</returns>
+    public static IServiceCollection AddRateLimitingPolicyPack(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        string sectionName = RateLimitingPolicyPackOptions.SectionName,
+        Action<RateLimitingPolicyPackOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sectionName);
+
+        services.AddOptions<RateLimitingPolicyPackOptions>()
+            .Bind(configuration.GetSection(sectionName));
+
+        return AddRateLimitingPolicyPackCore(services, configure);
+    }
+
+    private static IServiceCollection AddRateLimitingPolicyPackCore(
+        IServiceCollection services,
+        Action<RateLimitingPolicyPackOptions>? configure)
+    {
+        if (configure is not null)
+        {
+            services.Configure(configure);
+        }
+
+        if (!services.Any(descriptor => descriptor.ServiceType == typeof(RateLimitingPolicyPackMarkerService)))
+        {
+            services.AddRateLimiter(_ => { });
+        }
+
+        services.TryAddSingleton<RateLimitingPolicyPackMarkerService>();
+        services.TryAddSingleton(TimeProvider.System);
+
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<RateLimitingPolicyPackOptions>, RateLimitingPolicyPackOptionsValidator>());
+
+        services.AddOptions<RateLimitingPolicyPackOptions>()
+            .ValidateOnStart();
+
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IConfigureOptions<RateLimiterOptions>, RateLimitingPolicyPackConfigureRateLimiterOptions>());
+
+        return services;
     }
 }
