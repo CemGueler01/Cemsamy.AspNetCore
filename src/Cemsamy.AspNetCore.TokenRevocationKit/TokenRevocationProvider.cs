@@ -8,15 +8,15 @@ public enum TokenRevocationProvider
     /// <summary>
     /// Stores revoked tokens in process memory.
     /// </summary>
-    InMemory,
+    InMemory = 0,
 
     /// <summary>
     /// Stores revoked tokens in Redis.
     /// </summary>
-    Redis,
+    Redis = 1,
 
     /// <summary>
-    /// Combines in-memory lookup with Redis persistence.
+    /// Combines a bounded in-memory L1 cache with Redis L2 persistence.
     /// </summary>
-    Hybrid
+    Hybrid = 2
 }
